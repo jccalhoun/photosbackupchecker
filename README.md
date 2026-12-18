@@ -37,7 +37,7 @@ py photos_backup_checker.py
 ## Usage
 
 1. Choose the folder that Google Photos backs up, then press **Scan**. Scanning only reads files.
-2. Click a reason on the left to see its files. **Save report (CSV)...** exports the full list.
+2. Click a reason on the left to see its files. **Save report (CSV)...** exports the full list. Right-click a file to show it in its folder, open it or copy its path. After converting, the menu can also show the converted copy or the moved original.
 3. Select about five files, including a 16-bit one, and press **Convert selected**.
 4. Check that the copies reach Google Photos with the right dates.
 5. Press **Convert all**.

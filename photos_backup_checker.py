@@ -1366,6 +1366,12 @@ def main():
             self.list.pack(side="left", fill="both", expand=True)
             self.list.bind("<<TreeviewSelect>>", lambda e: self.update_buttons())
             self.list.bind("<Double-1>", lambda e: self.list.identify_region(e.x, e.y) == "cell" and self.reveal())
+            self.menu = tk.Menu(self, tearoff=0)
+            for key in ("<Button-3>", "<Shift-F10>", "<App>", "<Menu>"):   # right-click, menu key
+                try:
+                    self.list.bind(key, self.popup)
+                except tk.TclError:   # the menu key has a different name on each system
+                    pass
             self.list.bind("<Control-a>", lambda e: (self.list.selection_set(self.list.get_children()), "break")[1])
 
         def path_row(self, parent, row, text, flag, var):
@@ -1780,12 +1786,76 @@ def main():
                 f" (first {LIMIT:,} shown; the CSV has all of them)" if len(items) > LIMIT else ""))
             self.update_buttons()
 
+        def where(self, it):
+            """Where a listed file is now: in place, or wherever this tool moved it."""
+            if os.path.exists(lp(it.path)):
+                return it.path
+            for _, src, now in reversed(read_rows("moves.csv", 3)):
+                if os.path.normcase(src) == os.path.normcase(it.path) and os.path.exists(lp(now)):
+                    return now
+            return ""
+
+        def copy_of(self, it):
+            row = read_log().get(os.path.normcase(it.path))
+            outs = [o for o in (row["outputs"].split("|") if row else []) if os.path.exists(lp(o))]
+            return outs[0] if outs else ""
+
+        def show(self, path):
+            if not path:
+                messagebox.showinfo("Not found", "That file isn't where this tool last saw it.", parent=self)
+            elif IS_WIN:
+                subprocess.Popen(f'explorer /select,"{path}"')
+
+        def open_file(self, path):
+            try:
+                if IS_WIN:
+                    os.startfile(path)
+            except OSError as e:
+                messagebox.showerror("Couldn't open it", e.strerror or str(e), parent=self)
+
         def reveal(self):
             sel = self.list.selection()
             if sel:
-                p = self.shown[sel[0]].path
-                if IS_WIN:
-                    subprocess.Popen(f'explorer /select,"{p}"')
+                self.show(self.where(self.shown[sel[0]]))
+
+        def popup(self, e):
+            if e.keysym in ("App", "Menu", "F10"):        # from the keyboard: use the focused row
+                row = self.list.focus() or next(iter(self.list.selection()), "")
+                box = self.list.bbox(row) if row else ""
+                x, y = (box[0] + 20, box[1] + box[3]) if box else (10, 10)
+                x, y = x + self.list.winfo_rootx(), y + self.list.winfo_rooty()
+            else:
+                row, x, y = self.list.identify_row(e.y), e.x_root, e.y_root
+                if row and row not in self.list.selection():
+                    self.list.selection_set(row)
+            if not row or row not in self.shown:
+                return "break"
+            self.list.focus(row)
+            it, sel = self.shown[row], [self.shown[i] for i in self.list.selection() if i in self.shown]
+            here, copy = self.where(it), self.copy_of(it)
+            moved = here and os.path.normcase(here) != os.path.normcase(it.path)
+            idle = "disabled" if self.busy else "normal"
+            m = self.menu
+            m.delete(0, "end")
+            m.add_command(label="Show moved original in folder" if moved else "Show in folder",
+                          command=lambda: self.show(here), state="normal" if here else "disabled")
+            m.add_command(label="Open", command=lambda: self.open_file(here), state="normal" if here else "disabled")
+            if copy:
+                m.add_command(label="Show converted copy in folder", command=lambda: self.show(copy))
+                m.add_command(label="Open converted copy", command=lambda: self.open_file(copy))
+            m.add_command(label="Copy path" if len(sel) == 1 else f"Copy {len(sel):,} paths",
+                          command=lambda: (self.clipboard_clear(),
+                                           self.clipboard_append("\n".join(self.where(i) or i.path for i in sel))))
+            m.add_separator()
+            n = len(self.candidates(True))
+            m.add_command(label=f"Convert selected ({n:,})" if n else "Convert selected",
+                          command=lambda: self.start_convert(True), state=idle if n else "disabled")
+            m.add_command(label="Move selected without converting...", command=self.move_aside, state=idle)
+            try:
+                m.tk_popup(x, y)
+            finally:
+                m.grab_release()
+            return "break"
 
         def export(self):
             p = filedialog.asksaveasfilename(parent=self, defaultextension=".csv", initialfile="not backed up.csv",
